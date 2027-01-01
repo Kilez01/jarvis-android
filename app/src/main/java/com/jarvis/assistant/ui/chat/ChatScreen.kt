@@ -1,7 +1,5 @@
 package com.jarvis.assistant.ui.chat
 
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -39,13 +37,9 @@ fun ChatScreen(
     val context = LocalContext.current
 
     val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            viewModel.handleWifiScan()
-        } else {
-            viewModel.handleWifiScan()
-        }
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        viewModel.handleWifiScan()
     }
 
     LaunchedEffect(state.messages.size) {
@@ -54,10 +48,9 @@ fun ChatScreen(
         }
     }
 
-    // Observa erros de permissão para disparar o popup
     LaunchedEffect(state.error) {
         if (state.error?.contains("Permissão de Wi-Fi") == true) {
-            permissionLauncher.launch(WifiScanner.requiredPermission())
+            permissionLauncher.launch(WifiScanner.requiredPermissions())
         }
     }
 

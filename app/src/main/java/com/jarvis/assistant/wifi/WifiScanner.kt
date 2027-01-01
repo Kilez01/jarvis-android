@@ -34,18 +34,22 @@ sealed class WifiScanResult {
 
 object WifiScanner {
 
-    fun requiredPermission(): String {
+    // Android 13+ ainda precisa de FINE_LOCATION em muitos fabricantes para retornar SSID
+    fun requiredPermissions(): Array<String> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            Manifest.permission.NEARBY_WIFI_DEVICES
+            arrayOf(
+                Manifest.permission.NEARBY_WIFI_DEVICES,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            )
         } else {
-            Manifest.permission.ACCESS_FINE_LOCATION
+            arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }
     }
 
-    fun hasPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context, requiredPermission()
-        ) == PackageManager.PERMISSION_GRANTED
+    fun hasAllPermissions(context: Context): Boolean {
+        return requiredPermissions().all {
+            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+        }
     }
 
     fun isLocationEnabled(context: Context): Boolean {
@@ -61,14 +65,14 @@ object WifiScanner {
     }
 
     suspend fun scan(context: Context): WifiScanResult = withContext(Dispatchers.IO) {
-        if (!hasPermission(context)) {
+        if (!hasAllPermissions(context)) {
             return@withContext WifiScanResult.PermissionDenied(
-                "Preciso da permissão de dispositivos próximos (Wi-Fi) para escanear redes."
+                "Preciso de permissão de Dispositivos Próximos e Localização para escanear redes Wi-Fi."
             )
         }
         if (!isLocationEnabled(context)) {
             return@withContext WifiScanResult.LocationDisabled(
-                "Ative a localização do aparelho para eu poder listar as redes Wi-Fi."
+                "Ative a Localização (GPS) do aparelho nas configurações rápidas para eu poder listar as redes Wi-Fi."
             )
         }
 
@@ -84,6 +88,7 @@ object WifiScanner {
 
         val scanResults = try {
             suspendCancellableCoroutine<List<android.net.wifi.ScanResult>> { cont ->
+                var receiverRegistered = false
                 val filter = IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
                 val receiver = object : BroadcastReceiver() {
                     override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -92,17 +97,22 @@ object WifiScanner {
                         if (cont.isActive) cont.resume(results)
                     }
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-                } else {
-                    @Suppress("UnspecifiedRegisterReceiverFlag")
-                    context.registerReceiver(receiver, filter)
-                }
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                    } else {
+                        @Suppress("UnspecifiedRegisterReceiverFlag")
+                        context.registerReceiver(receiver, filter)
+                    }
+                    receiverRegistered = true
+                } catch (_: Exception) {}
+
                 val started = try { wifiManager.startScan() } catch (_: Exception) { false }
                 if (!started) {
-                    // Se não conseguiu iniciar novo scan, usa o último resultado em cache
                     val cached = try { wifiManager.scanResults } catch (_: Exception) { emptyList() }
-                    try { context.unregisterReceiver(receiver) } catch (_: Exception) {}
+                    if (receiverRegistered) {
+                        try { context.unregisterReceiver(receiver) } catch (_: Exception) {}
+                    }
                     if (cont.isActive) cont.resume(cached)
                 }
             }
