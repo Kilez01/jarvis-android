@@ -13,7 +13,6 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 data class WifiNetworkInfo(
@@ -34,7 +33,6 @@ sealed class WifiScanResult {
 
 object WifiScanner {
 
-    // Android 13+ ainda precisa de FINE_LOCATION em muitos fabricantes para retornar SSID
     fun requiredPermissions(): Array<String> {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             arrayOf(
@@ -46,10 +44,19 @@ object WifiScanner {
         }
     }
 
-    fun hasAllPermissions(context: Context): Boolean {
-        return requiredPermissions().all {
-            ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-        }
+    // Basta ter UMA das permissões relevantes para tentar escanear (varia por fabricante)
+    fun hasAnyPermission(context: Context): Boolean {
+        val nearby = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+        } else false
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        return nearby || fine
+    }
+
+    fun missingPermissions(context: Context): Array<String> {
+        return requiredPermissions().filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+        }.toTypedArray()
     }
 
     fun isLocationEnabled(context: Context): Boolean {
@@ -65,14 +72,9 @@ object WifiScanner {
     }
 
     suspend fun scan(context: Context): WifiScanResult = withContext(Dispatchers.IO) {
-        if (!hasAllPermissions(context)) {
+        if (!hasAnyPermission(context)) {
             return@withContext WifiScanResult.PermissionDenied(
-                "Preciso de permissão de Dispositivos Próximos e Localização para escanear redes Wi-Fi."
-            )
-        }
-        if (!isLocationEnabled(context)) {
-            return@withContext WifiScanResult.LocationDisabled(
-                "Ative a Localização (GPS) do aparelho nas configurações rápidas para eu poder listar as redes Wi-Fi."
+                "Preciso de permissão de Dispositivos Próximos ou Localização para escanear redes Wi-Fi."
             )
         }
 
@@ -83,6 +85,12 @@ object WifiScanner {
         if (!wifiManager.isWifiEnabled) {
             return@withContext WifiScanResult.Error(
                 "O Wi-Fi está desligado. Ligue o Wi-Fi para eu poder escanear."
+            )
+        }
+
+        if (!isLocationEnabled(context)) {
+            return@withContext WifiScanResult.LocationDisabled(
+                "Ative a Localização (GPS) do aparelho para eu listar as redes Wi-Fi."
             )
         }
 
@@ -132,6 +140,12 @@ object WifiScanner {
                 wpsEnabled = (r.capabilities ?: "").contains("WPS", ignoreCase = true)
             )
         }.distinctBy { it.ssid }.sortedByDescending { it.level }
+
+        if (networks.isEmpty()) {
+            return@withContext WifiScanResult.Error(
+                "O Android não retornou SSIDs. Verifique se:\n• Wi-Fi está ligado\n• Localização está ativada\n• Permissão 'Dispositivos próximos' está concedida nas Configurações do app"
+            )
+        }
 
         WifiScanResult.Success(networks)
     }

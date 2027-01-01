@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.assistant.domain.model.Message
+import com.jarvis.assistant.ui.common.CopyButton
 import com.jarvis.assistant.ui.common.MarkdownText
 import com.jarvis.assistant.ui.theme.*
 import com.jarvis.assistant.wifi.WifiScanner
@@ -50,7 +52,10 @@ fun ChatScreen(
 
     LaunchedEffect(state.error) {
         if (state.error?.contains("Permissão de Wi-Fi") == true) {
-            permissionLauncher.launch(WifiScanner.requiredPermissions())
+            val missing = WifiScanner.missingPermissions(context)
+            if (missing.isNotEmpty()) {
+                permissionLauncher.launch(missing)
+            }
         }
     }
 
@@ -67,6 +72,21 @@ fun ChatScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Voltar", tint = JarvisCyan)
+                    }
+                },
+                actions = {
+                    val lastAssistant = state.messages.lastOrNull { it.role == "assistant" }
+                    if (lastAssistant != null) {
+                        IconButton(onClick = {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("JARVIS", lastAssistant.content))
+                        }) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = "Copiar última resposta",
+                                tint = JarvisCyan
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = JarvisSurface)
@@ -150,9 +170,9 @@ fun ChatScreen(
 @Composable
 private fun MessageBubble(msg: Message) {
     val isUser = msg.role == "user"
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
     ) {
         Box(
             modifier = Modifier
@@ -174,6 +194,10 @@ private fun MessageBubble(msg: Message) {
                 fontSize = 15.sp,
                 boldColor = if (isUser) JarvisDark else JarvisCyan
             )
+        }
+        if (!isUser) {
+            Spacer(Modifier.height(2.dp))
+            CopyButton(textToCopy = msg.content)
         }
     }
 }
