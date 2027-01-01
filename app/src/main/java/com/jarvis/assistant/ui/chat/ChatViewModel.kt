@@ -44,7 +44,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.value = _state.value.copy(isSending = true, error = null)
 
-            // Detecção de intenção Wi-Fi
             val lower = text.lowercase()
             val wantsWifiScan = (lower.contains("wi-fi") || lower.contains("wifi") || lower.contains("rede")) &&
                 (lower.contains("dispon") || lower.contains("próxim") || lower.contains("proxim") ||
@@ -57,7 +56,6 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
 
-            // Verifica se é análise de rede selecionada
             val found = _state.value.lastNetworks.firstOrNull {
                 lower.contains(it.ssid.lowercase())
             }
@@ -65,7 +63,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                     lower.contains("seguranca") || lower.contains("consultar") ||
                     lower.contains("sobre") || lower.contains("ver"))) {
                 repository.saveMessage("user", text)
-                runCatching { repository.analyzeWifi(found) }
+                repository.analyzeWifi(found)
                     .onSuccess { reply ->
                         repository.saveMessage("assistant", reply)
                         _state.value = _state.value.copy(isSending = false)
@@ -77,9 +75,8 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
 
-            // Chat normal
             repository.saveMessage("user", text)
-            runCatching { repository.sendToServer(text) }
+            repository.sendToServer(text)
                 .onSuccess { reply ->
                     repository.saveMessage("assistant", reply)
                     _state.value = _state.value.copy(isSending = false)
@@ -104,12 +101,12 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                         _state.value = _state.value.copy(isSending = false)
                     } else {
                         _state.value = _state.value.copy(lastNetworks = res.networks)
-                        runCatching { repository.sendWifiScan(res.networks) }
+                        repository.sendWifiScan(res.networks)
                             .onSuccess { reply ->
                                 repository.saveMessage("assistant", reply)
                                 _state.value = _state.value.copy(isSending = false)
                             }
-                            .onFailure { err ->
+                            .onFailure { _ ->
                                 val manual = buildString {
                                     append("Encontrei ${res.networks.size} redes:\n\n")
                                     res.networks.forEachIndexed { idx, n ->
