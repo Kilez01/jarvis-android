@@ -45,6 +45,29 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(isSending = true, error = null)
 
             val lower = text.lowercase()
+
+            // 1) Pedido de senha de Wi-Fi -> resposta local explicando a limitação
+            val asksPassword = (lower.contains("senha") || lower.contains("password") || lower.contains("chave")) &&
+                (lower.contains("wi-fi") || lower.contains("wifi") || lower.contains("rede") || lower.contains("redes")) &&
+                !lower.contains("escan") && !lower.contains("dispon")
+
+            if (asksPassword) {
+                repository.saveMessage("user", text)
+                val reply = """
+                    Não consigo ler nem recuperar a senha de redes Wi-Fi. Desde o Android 10, o sistema bloqueia o acesso a senhas salvas por aplicativos comuns — mesmo com todas as permissões concedidas.
+
+                    O que você pode fazer:
+                    • Se for sua própria rede: abra Configurações > Wi-Fi, toque na rede conectada e use "Compartilhar" para gerar um QR Code (que mostra a senha).
+                    • Ou acesse o painel administrativo do roteador (geralmente 192.168.0.1 ou 192.168.1.1) com o usuário e senha do administrador.
+
+                    O que eu posso fazer: listar redes próximas (SSID, segurança, sinal) e analisar a configuração de segurança de cada uma.
+                """.trimIndent()
+                repository.saveMessage("assistant", reply)
+                _state.value = _state.value.copy(isSending = false)
+                return@launch
+            }
+
+            // 2) Scan Wi-Fi
             val wantsWifiScan = (lower.contains("wi-fi") || lower.contains("wifi") || lower.contains("rede")) &&
                 (lower.contains("dispon") || lower.contains("próxim") || lower.contains("proxim") ||
                  lower.contains("escan") || lower.contains("listar") || lower.contains("mostrar") ||
@@ -56,6 +79,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
 
+            // 3) Análise de uma rede específica listada
             val found = _state.value.lastNetworks.firstOrNull {
                 lower.contains(it.ssid.lowercase())
             }
@@ -75,6 +99,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
 
+            // 4) Chat normal
             repository.saveMessage("user", text)
             repository.sendToServer(text)
                 .onSuccess { reply ->
@@ -95,29 +120,23 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = _state.value.copy(isSending = true, error = null)
             when (val res = WifiScanner.scan(getApplication())) {
                 is WifiScanResult.Success -> {
-                    if (res.networks.isEmpty()) {
-                        repository.saveMessage("assistant",
-                            "Não encontrei redes Wi-Fi próximas. Verifique se o Wi-Fi está ligado.")
-                        _state.value = _state.value.copy(isSending = false)
-                    } else {
-                        _state.value = _state.value.copy(lastNetworks = res.networks)
-                        repository.sendWifiScan(res.networks)
-                            .onSuccess { reply ->
-                                repository.saveMessage("assistant", reply)
-                                _state.value = _state.value.copy(isSending = false)
-                            }
-                            .onFailure { _ ->
-                                val manual = buildString {
-                                    append("Encontrei ${res.networks.size} redes:\n\n")
-                                    res.networks.forEachIndexed { idx, n ->
-                                        append("${idx + 1}. ${n.ssid} | ${n.security} | ${n.level} dBm\n")
-                                    }
-                                    append("\nPara analisar uma rede, diga o nome dela.")
+                    _state.value = _state.value.copy(lastNetworks = res.networks)
+                    repository.sendWifiScan(res.networks)
+                        .onSuccess { reply ->
+                            repository.saveMessage("assistant", reply)
+                            _state.value = _state.value.copy(isSending = false)
+                        }
+                        .onFailure { _ ->
+                            val manual = buildString {
+                                append("Encontrei ${res.networks.size} redes:\n\n")
+                                res.networks.forEachIndexed { idx, n ->
+                                    append("${idx + 1}. ${n.ssid} | ${n.security} | ${n.level} dBm\n")
                                 }
-                                repository.saveMessage("assistant", manual)
-                                _state.value = _state.value.copy(isSending = false)
+                                append("\nPara analisar uma rede, diga o nome dela.")
                             }
-                    }
+                            repository.saveMessage("assistant", manual)
+                            _state.value = _state.value.copy(isSending = false)
+                        }
                 }
                 is WifiScanResult.PermissionDenied -> {
                     repository.saveMessage("assistant", res.message + "\n\nPeça a permissão no popup que vai aparecer.")
