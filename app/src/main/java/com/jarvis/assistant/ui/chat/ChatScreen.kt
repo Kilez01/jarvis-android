@@ -1,5 +1,9 @@
 package com.jarvis.assistant.ui.chat
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,16 +18,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jarvis.assistant.domain.model.Message
-import com.jarvis.assistant.ui.theme.JarvisCyan
-import com.jarvis.assistant.ui.theme.JarvisDark
-import com.jarvis.assistant.ui.theme.JarvisMuted
-import com.jarvis.assistant.ui.theme.JarvisSurface
-import com.jarvis.assistant.ui.theme.JarvisSurfaceLight
-import com.jarvis.assistant.ui.theme.JarvisText
+import com.jarvis.assistant.ui.common.MarkdownText
+import com.jarvis.assistant.ui.theme.*
+import com.jarvis.assistant.wifi.WifiScanner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -34,10 +36,28 @@ fun ChatScreen(
     val state by viewModel.state.collectAsState()
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.handleWifiScan()
+        } else {
+            viewModel.handleWifiScan()
+        }
+    }
 
     LaunchedEffect(state.messages.size) {
         if (state.messages.isNotEmpty()) {
             listState.animateScrollToItem(state.messages.size - 1)
+        }
+    }
+
+    // Observa erros de permissão para disparar o popup
+    LaunchedEffect(state.error) {
+        if (state.error?.contains("Permissão de Wi-Fi") == true) {
+            permissionLauncher.launch(WifiScanner.requiredPermission())
         }
     }
 
@@ -56,9 +76,7 @@ fun ChatScreen(
                         Icon(Icons.Default.ArrowBack, contentDescription = "Voltar", tint = JarvisCyan)
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = JarvisSurface
-                )
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = JarvisSurface)
             )
         }
     ) { padding ->
@@ -85,12 +103,14 @@ fun ChatScreen(
             }
 
             state.error?.let { err ->
-                Text(
-                    text = err,
-                    color = Color(0xFFFF6B6B),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
+                if (!err.contains("Permissão de Wi-Fi")) {
+                    Text(
+                        text = err,
+                        color = Color(0xFFFF6B6B),
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             Row(
@@ -155,10 +175,11 @@ private fun MessageBubble(msg: Message) {
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            Text(
+            MarkdownText(
                 text = msg.content,
                 color = if (isUser) JarvisDark else JarvisText,
-                fontSize = 15.sp
+                fontSize = 15.sp,
+                boldColor = if (isUser) JarvisDark else JarvisCyan
             )
         }
     }

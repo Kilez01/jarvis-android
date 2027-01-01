@@ -10,4 +10,10 @@ interface JarvisApi {
 
     @POST("/api/chat")
     suspend fun chat(@Body request: ChatRequestDto): ChatResponseDto
+
+    @POST("/api/wifi/scan-result")
+    suspend fun sendWifiScan(@Body report: WifiScanReportDto): WifiReplyDto
+
+    @POST("/api/wifi/analyze")
+    suspend fun analyzeWifi(@Body net: WifiAnalyzeDto): WifiReplyDto
 }

@@ -3,10 +3,9 @@ package com.jarvis.assistant.data.repository
 import android.content.Context
 import com.jarvis.assistant.data.local.JarvisDatabase
 import com.jarvis.assistant.data.local.MessageEntity
-import com.jarvis.assistant.data.remote.ChatMessageDto
-import com.jarvis.assistant.data.remote.ChatRequestDto
-import com.jarvis.assistant.data.remote.JarvisApi
+import com.jarvis.assistant.data.remote.*
 import com.jarvis.assistant.domain.model.Message
+import com.jarvis.assistant.wifi.WifiNetworkInfo
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import retrofit2.Retrofit
@@ -43,13 +42,7 @@ class ChatRepository(context: Context) {
     fun messages(conversationId: Long = 1): Flow<List<Message>> =
         dao.messagesFor(conversationId).map { list ->
             list.map {
-                Message(
-                    id = it.id,
-                    conversationId = it.conversationId,
-                    role = it.role,
-                    content = it.content,
-                    timestamp = it.timestamp
-                )
+                Message(it.id, it.conversationId, it.role, it.content, it.timestamp)
             }
         }
 
@@ -62,9 +55,7 @@ class ChatRepository(context: Context) {
         ))
     }
 
-    suspend fun clearAll() {
-        dao.clearAll()
-    }
+    suspend fun clearAll() { dao.clearAll() }
 
     suspend fun health(): Result<String> = runCatching {
         val r = buildApi().health()
@@ -72,9 +63,29 @@ class ChatRepository(context: Context) {
     }
 
     suspend fun sendToServer(userMessage: String): Result<String> = runCatching {
-        val history = mutableListOf<ChatMessageDto>()
-        // histórico já persistido será refeito por chamada simples
-        val resp = buildApi().chat(ChatRequestDto(message = userMessage, history = history))
+        val resp = buildApi().chat(ChatRequestDto(message = userMessage, history = emptyList()))
         resp.reply
+    }
+
+    suspend fun sendWifiScan(networks: List<WifiNetworkInfo>): Result<String> = runCatching {
+        val dto = WifiScanReportDto(
+            networks = networks.map {
+                WifiNetworkDto(it.ssid, it.bssid, it.security, it.level, it.frequency, it.wpsEnabled)
+            },
+            permission_granted = true,
+            location_enabled = true
+        )
+        buildApi().sendWifiScan(dto).reply
+    }
+
+    suspend fun analyzeWifi(net: WifiNetworkInfo): Result<String> = runCatching {
+        val dto = WifiAnalyzeDto(
+            ssid = net.ssid,
+            security = net.security,
+            level = net.level,
+            frequency = net.frequency,
+            wps_enabled = net.wpsEnabled
+        )
+        buildApi().analyzeWifi(dto).reply
     }
 }
